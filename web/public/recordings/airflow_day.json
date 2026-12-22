@@ -1,0 +1,456 @@
+{
+ "id": "airflow_day",
+ "recorded_at": "2026-12-22T18:22:18+00:00",
+ "environment": "Linux build workspace, Python 3.13.18",
+ "commit": null,
+ "commands": [
+  "airflow dags test clickcart_daily 2026-12-21"
+ ],
+ "duration_ms": 32153,
+ "steps": [
+  {
+   "id": "airflow",
+   "label": "Start the DAG run",
+   "tool": "Airflow",
+   "start_ms": 1,
+   "end_ms": 4373,
+   "status": "done",
+   "metrics": {},
+   "table": null,
+   "log": [
+    {
+     "at_ms": 2180,
+     "text": "DAG bundles loaded: dags-folder"
+    },
+    {
+     "at_ms": 2184,
+     "text": "Filling up the DagBag from ./airflow/dags"
+    },
+    {
+     "at_ms": 2321,
+     "text": "Created dag run."
+    },
+    {
+     "at_ms": 4325,
+     "text": "Task started"
+    },
+    {
+     "at_ms": 4327,
+     "text": "Task instance state updated"
+    },
+    {
+     "at_ms": 4351,
+     "text": "Updating RenderedTaskInstanceFields"
+    }
+   ]
+  },
+  {
+   "id": "make_data",
+   "label": "Task make_data",
+   "tool": "Airflow",
+   "start_ms": 4373,
+   "end_ms": 7369,
+   "status": "done",
+   "metrics": {
+    "orders written": 50000,
+    "clicks written": 252625,
+    "customers written": 5000,
+    "products written": 16
+   },
+   "table": {
+    "title": "Raw orders, exactly as received",
+    "columns": [
+     "order_id",
+     "customer_id",
+     "product_id",
+     "quantity",
+     "unit_price",
+     "ordered_at"
+    ],
+    "rows": [
+     [
+      "20261221-000001",
+      "C02012",
+      "P010",
+      3,
+      2199,
+      "2026-12-21T18:56:25Z"
+     ],
+     [
+      "20261221-000002",
+      "C04494",
+      "P009",
+      1,
+      2639.2,
+      "2026-12-21T22:10:20Z"
+     ],
+     [
+      "20261221-000003",
+      "C01094",
+      "P009",
+      1,
+      2639.2,
+      "2026-12-21T18:38:04Z"
+     ],
+     [
+      "20261221-000004",
+      "C04116",
+      "P008",
+      1,
+      499,
+      "2026-12-21T23:59:59Z"
+     ],
+     [
+      "20261221-000005",
+      "C04016",
+      "P016",
+      1,
+      199,
+      "2026-12-21T17:17:01Z"
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 6072,
+     "text": "wrote 50000 orders"
+    },
+    {
+     "at_ms": 6072,
+     "text": "wrote 252625 clicks"
+    },
+    {
+     "at_ms": 6072,
+     "text": "wrote 5000 customers"
+    },
+    {
+     "at_ms": 6072,
+     "text": "wrote 16 products"
+    },
+    {
+     "at_ms": 6084,
+     "text": "Done. Returned value was: None"
+    },
+    {
+     "at_ms": 6098,
+     "text": "Task instance state updated new_state=success"
+    },
+    {
+     "at_ms": 7344,
+     "text": "Task started"
+    },
+    {
+     "at_ms": 7345,
+     "text": "Task instance state updated"
+    },
+    {
+     "at_ms": 7361,
+     "text": "Updating RenderedTaskInstanceFields"
+    }
+   ]
+  },
+  {
+   "id": "spark_batch",
+   "label": "Task spark_batch",
+   "tool": "Airflow",
+   "start_ms": 7369,
+   "end_ms": 13044,
+   "status": "done",
+   "metrics": {},
+   "table": null,
+   "log": []
+  },
+  {
+   "id": "read",
+   "label": "Read raw files",
+   "tool": "PySpark",
+   "start_ms": 13044,
+   "end_ms": 18039,
+   "status": "done",
+   "metrics": {
+    "orders read": 50000,
+    "clicks read": 252625
+   },
+   "table": {
+    "title": "Raw orders",
+    "columns": [
+     "order_id",
+     "product_id",
+     "quantity",
+     "unit_price",
+     "ordered_at"
+    ],
+    "rows": [
+     [
+      "20261221-000001",
+      "P010",
+      3,
+      2199.0,
+      "2026-12-21T18:56:25Z"
+     ],
+     [
+      "20261221-000002",
+      "P009",
+      1,
+      2639.2,
+      "2026-12-21T22:10:20Z"
+     ],
+     [
+      "20261221-000003",
+      "P009",
+      1,
+      2639.2,
+      "2026-12-21T18:38:04Z"
+     ],
+     [
+      "20261221-000004",
+      "P008",
+      1,
+      499.0,
+      "2026-12-21T23:59:59Z"
+     ],
+     [
+      "20261221-000005",
+      "P016",
+      1,
+      199.0,
+      "2026-12-21T17:17:01Z"
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 17884,
+     "text": "read 50000 orders and 252625 clicks for 2026-12-21"
+    }
+   ]
+  },
+  {
+   "id": "check",
+   "label": "Check and de-duplicate",
+   "tool": "PySpark",
+   "start_ms": 18039,
+   "end_ms": 21863,
+   "status": "done",
+   "metrics": {
+    "orders rejected": 1099,
+    "orders accepted": 48901
+   },
+   "table": {
+    "title": "Why rows were rejected",
+    "columns": [
+     "reject_reason",
+     "count"
+    ],
+    "rows": [
+     [
+      "quantity not positive",
+      220
+     ],
+     [
+      "unreadable timestamp",
+      189
+     ],
+     [
+      "missing order id",
+      187
+     ],
+     [
+      "duplicate order id",
+      182
+     ],
+     [
+      "unknown product",
+      167
+     ],
+     [
+      "price not positive",
+      154
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 21302,
+     "text": "rejected 1099 of 50000 orders"
+    }
+   ]
+  },
+  {
+   "id": "write",
+   "label": "Write partitioned Parquet",
+   "tool": "PySpark",
+   "start_ms": 21863,
+   "end_ms": 25377,
+   "status": "done",
+   "metrics": {
+    "rows stored for 2026-12-21": 48901,
+    "days in the table": 2
+   },
+   "table": {
+    "title": "Curated orders",
+    "columns": [
+     "order_id",
+     "product_id",
+     "quantity",
+     "amount",
+     "ordered_at"
+    ],
+    "rows": [
+     [
+      "20261221-000011",
+      "P009",
+      3,
+      9897.0,
+      "2026-12-21 14:59:10"
+     ],
+     [
+      "20261221-000022",
+      "P014",
+      2,
+      700.0,
+      "2026-12-21 06:54:46"
+     ],
+     [
+      "20261221-000024",
+      "P005",
+      1,
+      519.2,
+      "2026-12-21 22:03:55"
+     ],
+     [
+      "20261221-000028",
+      "P007",
+      1,
+      1399.0,
+      "2026-12-21 20:49:46"
+     ],
+     [
+      "20261221-000032",
+      "P002",
+      1,
+      399.0,
+      "2026-12-21 23:59:59"
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 24939,
+     "text": "curated/orders now holds 48901 rows for 2026-12-21"
+    }
+   ]
+  },
+  {
+   "id": "marts",
+   "label": "Build business tables",
+   "tool": "PySpark",
+   "start_ms": 25377,
+   "end_ms": 31036,
+   "status": "done",
+   "metrics": {},
+   "table": {
+    "title": "Best converting products",
+    "columns": [
+     "product_name",
+     "viewed",
+     "carted",
+     "bought",
+     "conversion_pct"
+    ],
+    "rows": [
+     [
+      "Mystery novel",
+      10165,
+      3084,
+      1427,
+      14.0
+     ],
+     [
+      "Power bank",
+      10434,
+      3137,
+      1452,
+      13.9
+     ],
+     [
+      "SQL workbook",
+      10265,
+      3055,
+      1422,
+      13.9
+     ],
+     [
+      "Steel bottle",
+      10507,
+      3105,
+      1449,
+      13.8
+     ],
+     [
+      "Table lamp",
+      10538,
+      3101,
+      1450,
+      13.8
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 29526,
+     "text": "finished in 16.5 s"
+    },
+    {
+     "at_ms": 30062,
+     "text": "Done. Returned value was: None"
+    },
+    {
+     "at_ms": 30071,
+     "text": "Task instance state updated new_state=success"
+    },
+    {
+     "at_ms": 31015,
+     "text": "Task started"
+    },
+    {
+     "at_ms": 31016,
+     "text": "Task instance state updated"
+    },
+    {
+     "at_ms": 31028,
+     "text": "Updating RenderedTaskInstanceFields"
+    }
+   ]
+  },
+  {
+   "id": "upload_to_s3",
+   "label": "Task upload_to_s3",
+   "tool": "Airflow",
+   "start_ms": 31036,
+   "end_ms": 32150,
+   "status": "skipped",
+   "metrics": {},
+   "table": null,
+   "log": [
+    {
+     "at_ms": 31037,
+     "text": "Skipping task."
+    },
+    {
+     "at_ms": 31043,
+     "text": "Task instance state updated new_state=skipped"
+    },
+    {
+     "at_ms": 31058,
+     "text": "Marking run <DagRun clickcart_daily @ 2026-12-21 00:00:00+00:00: manual__2026-12-22T18:21:48.439088+00:00, state:running, queued_at: None. run_type: manual> successful"
+    },
+    {
+     "at_ms": 31058,
+     "text": "DagRun Finished: dag_id=clickcart_daily, logical_date=2026-12-21 00:00:00+00:00, run_id=manual__2026-12-22T18:21:48.439088+00:00, run_start_date=2026-12-21 00:00:00+00:00, run_end_date=2026-12-22 18:22:17.218960+00:00, r"
+    }
+   ],
+   "note": "No S3 bucket was configured for this run"
+  }
+ ]
+}

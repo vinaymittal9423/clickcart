@@ -1,0 +1,9 @@
+# Tests, deployment and the local AWS stand-in. The Docker image has its own list.
+boto3
+cfn-lint
+duckdb
+moto[all]
+pyspark==4.0.1
+pytest
+ruff
+sqlglot

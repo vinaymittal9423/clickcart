@@ -1,0 +1,52 @@
+# docker compose up -d --build      starts Kafka and Airflow (http://localhost:8080)
+# docker compose run --rm tools ... runs any job with Spark and all libraries available
+name: clickcart
+
+x-tools: &tools
+  build: {context: ., dockerfile: airflow/Dockerfile}
+  image: clickcart-tools
+  user: "${AIRFLOW_UID:-50000}:0"
+  env_file: [{path: .env, required: false}]
+  environment:
+    KAFKA_BROKER: kafka:19092
+    CLICKCART_ENVIRONMENT: Docker
+  volumes:
+    - .:/opt/clickcart
+    # Reuses your AWS sign-in. Read-only, and never copied into the image.
+    - ${AWS_CONFIG_DIR:-~/.aws}:/home/airflow/.aws:ro
+
+services:
+  kafka:
+    image: apache/kafka:4.1.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_LISTENERS: INSIDE://:19092,OUTSIDE://:9092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: INSIDE://kafka:19092,OUTSIDE://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INSIDE:PLAINTEXT,OUTSIDE:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INSIDE
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_RETENTION_HOURS: 24
+    ports: ["127.0.0.1:9092:9092"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:19092 --list"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  airflow:
+    <<: *tools
+    command: standalone
+    ports: ["127.0.0.1:8080:8080"]
+
+  tools:
+    <<: *tools
+    profiles: [tools]
+    depends_on:
+      kafka: {condition: service_healthy}
+    entrypoint: ["/usr/bin/dumb-init", "--"]
+    command: ["python", "recorder/record.py", "list"]

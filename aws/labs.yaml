@@ -1,0 +1,157 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  ClickCart labs: Kinesis, Firehose, Glue, EMR Serverless and Redshift Serverless. These cost money while they
+  exist or run. Deploy, record, then delete with "python aws/labs.py down".
+
+Parameters:
+  LakeBucket: {Type: String}
+  CodeBucket: {Type: String}
+  ScriptKey: {Type: String}
+
+Resources:
+  Clicks:
+    Type: AWS::Kinesis::Stream
+    Properties:
+      Name: clickcart-clicks
+      ShardCount: 1
+      RetentionPeriodHours: 24
+      StreamEncryption: {EncryptionType: KMS, KeyId: alias/aws/kinesis}
+
+  DeliveryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: firehose.amazonaws.com}, Action: "sts:AssumeRole"}]
+      Policies:
+        - PolicyName: deliver
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["kinesis:DescribeStream", "kinesis:GetShardIterator", "kinesis:GetRecords", "kinesis:ListShards"]
+                Resource: !GetAtt Clicks.Arn
+              - Effect: Allow
+                Action: ["s3:PutObject", "s3:AbortMultipartUpload"]
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}/labs/*"
+              - Effect: Allow
+                Action: ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"]
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}"
+
+  Delivery:
+    Type: AWS::KinesisFirehose::DeliveryStream
+    Properties:
+      DeliveryStreamName: clickcart-clicks-to-s3
+      DeliveryStreamType: KinesisStreamAsSource
+      KinesisStreamSourceConfiguration: {KinesisStreamARN: !GetAtt Clicks.Arn, RoleARN: !GetAtt DeliveryRole.Arn}
+      ExtendedS3DestinationConfiguration:
+        BucketARN: !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}"
+        RoleARN: !GetAtt DeliveryRole.Arn
+        Prefix: "labs/clicks/dt=!{timestamp:yyyy-MM-dd}/"
+        ErrorOutputPrefix: "labs/clicks-errors/!{firehose:error-output-type}/"
+        BufferingHints: {IntervalInSeconds: 60, SizeInMBs: 1}
+        CompressionFormat: GZIP
+
+  GlueRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: glue.amazonaws.com}, Action: "sts:AssumeRole"}]
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSGlueServiceRole"]
+      Policies:
+        - PolicyName: lake
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}/lake/*"
+                  - !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}/lake_$folder$"
+              - {Effect: Allow, Action: "s3:ListBucket", Resource: !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}"}
+              - {Effect: Allow, Action: "s3:GetObject", Resource: !Sub "arn:${AWS::Partition}:s3:::${CodeBucket}/*"}
+
+  # The same file that runs in Docker. Glue only supplies the cluster.
+  BatchJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: clickcart-daily-batch
+      Role: !GetAtt GlueRole.Arn
+      GlueVersion: "5.0"
+      WorkerType: G.1X
+      NumberOfWorkers: 2
+      Timeout: 15
+      MaxRetries: 0
+      Command: {Name: glueetl, PythonVersion: "3", ScriptLocation: !Sub "s3://${CodeBucket}/${ScriptKey}"}
+      DefaultArguments:
+        --lake: !Sub "s3://${LakeBucket}/lake"
+        --enable-metrics: "true"
+
+  EmrRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: emr-serverless.amazonaws.com}, Action: "sts:AssumeRole"}]
+      Policies:
+        - PolicyName: lake
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}/lake/*"
+                  - !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}/lake_$folder$"
+                  - !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}/labs/emr-logs/*"
+              - {Effect: Allow, Action: ["s3:ListBucket", "s3:GetBucketLocation"], Resource: !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}"}
+              - {Effect: Allow, Action: "s3:GetObject", Resource: !Sub "arn:${AWS::Partition}:s3:::${CodeBucket}/*"}
+
+  # No machines are kept warm: capacity starts with a job and is released 5 minutes after the last one.
+  EmrApplication:
+    Type: AWS::EMRServerless::Application
+    Properties:
+      Name: clickcart
+      Type: SPARK
+      ReleaseLabel: emr-spark-8.0.0
+      Architecture: ARM64
+      AutoStartConfiguration: {Enabled: true}
+      AutoStopConfiguration: {Enabled: true, IdleTimeoutMinutes: 5}
+      MaximumCapacity: {Cpu: 8 vCPU, Memory: 32 GB}
+
+  RedshiftRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: redshift.amazonaws.com}, Action: "sts:AssumeRole"}]
+      Policies:
+        - PolicyName: read-curated
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: "s3:GetObject", Resource: !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}/lake/curated/*"}
+              - {Effect: Allow, Action: ["s3:ListBucket", "s3:GetBucketLocation"], Resource: !Sub "arn:${AWS::Partition}:s3:::${LakeBucket}"}
+
+  Namespace:
+    Type: AWS::RedshiftServerless::Namespace
+    Properties:
+      NamespaceName: clickcart
+      DbName: clickcart
+      ManageAdminPassword: true
+      DefaultIamRoleArn: !GetAtt RedshiftRole.Arn
+      IamRoles: [!GetAtt RedshiftRole.Arn]
+
+  Workgroup:
+    Type: AWS::RedshiftServerless::Workgroup
+    Properties:
+      WorkgroupName: clickcart
+      NamespaceName: !Ref Namespace
+      BaseCapacity: 8
+      PubliclyAccessible: false
+
+Outputs:
+  EmrApplicationId: {Value: !Ref EmrApplication}
+  EmrRoleArn: {Value: !GetAtt EmrRole.Arn}
+  SparkScript: {Value: !Sub "s3://${CodeBucket}/${ScriptKey}"}

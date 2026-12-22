@@ -1,0 +1,352 @@
+{
+ "id": "spark_batch",
+ "recorded_at": "2026-12-22T18:20:56+00:00",
+ "environment": "Linux build workspace, Python 3.13.18",
+ "commit": null,
+ "commands": [
+  "python -m pipeline.generate --day 2026-12-21",
+  "python spark/batch_job.py --day 2026-12-21"
+ ],
+ "duration_ms": 25718,
+ "steps": [
+  {
+   "id": "generate",
+   "label": "Create the day's data",
+   "tool": "Python",
+   "start_ms": 1,
+   "end_ms": 1580,
+   "status": "done",
+   "metrics": {
+    "orders written": 50000,
+    "clicks written": 252625,
+    "customers written": 5000,
+    "products written": 16
+   },
+   "table": {
+    "title": "Raw orders, exactly as received",
+    "columns": [
+     "order_id",
+     "customer_id",
+     "product_id",
+     "quantity",
+     "unit_price",
+     "ordered_at"
+    ],
+    "rows": [
+     [
+      "20261221-000001",
+      "C02012",
+      "P010",
+      3,
+      2199,
+      "2026-12-21T18:56:25Z"
+     ],
+     [
+      "20261221-000002",
+      "C04494",
+      "P009",
+      1,
+      2639.2,
+      "2026-12-21T22:10:20Z"
+     ],
+     [
+      "20261221-000003",
+      "C01094",
+      "P009",
+      1,
+      2639.2,
+      "2026-12-21T18:38:04Z"
+     ],
+     [
+      "20261221-000004",
+      "C04116",
+      "P008",
+      1,
+      499,
+      "2026-12-21T23:59:59Z"
+     ],
+     [
+      "20261221-000005",
+      "C04016",
+      "P016",
+      1,
+      199,
+      "2026-12-21T17:17:01Z"
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 1569,
+     "text": "wrote 50000 orders"
+    },
+    {
+     "at_ms": 1569,
+     "text": "wrote 252625 clicks"
+    },
+    {
+     "at_ms": 1569,
+     "text": "wrote 5000 customers"
+    },
+    {
+     "at_ms": 1569,
+     "text": "wrote 16 products"
+    }
+   ]
+  },
+  {
+   "id": "spark",
+   "label": "Start Spark",
+   "tool": "PySpark",
+   "start_ms": 1581,
+   "end_ms": 6834,
+   "status": "done",
+   "metrics": {},
+   "table": null,
+   "log": []
+  },
+  {
+   "id": "read",
+   "label": "Read raw files",
+   "tool": "PySpark",
+   "start_ms": 6834,
+   "end_ms": 11166,
+   "status": "done",
+   "metrics": {
+    "orders read": 50000,
+    "clicks read": 252625
+   },
+   "table": {
+    "title": "Raw orders",
+    "columns": [
+     "order_id",
+     "product_id",
+     "quantity",
+     "unit_price",
+     "ordered_at"
+    ],
+    "rows": [
+     [
+      "20261221-000001",
+      "P010",
+      3,
+      2199.0,
+      "2026-12-21T18:56:25Z"
+     ],
+     [
+      "20261221-000002",
+      "P009",
+      1,
+      2639.2,
+      "2026-12-21T22:10:20Z"
+     ],
+     [
+      "20261221-000003",
+      "P009",
+      1,
+      2639.2,
+      "2026-12-21T18:38:04Z"
+     ],
+     [
+      "20261221-000004",
+      "P008",
+      1,
+      499.0,
+      "2026-12-21T23:59:59Z"
+     ],
+     [
+      "20261221-000005",
+      "P016",
+      1,
+      199.0,
+      "2026-12-21T17:17:01Z"
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 10994,
+     "text": "read 50000 orders and 252625 clicks for 2026-12-21"
+    }
+   ]
+  },
+  {
+   "id": "check",
+   "label": "Check and de-duplicate",
+   "tool": "PySpark",
+   "start_ms": 11166,
+   "end_ms": 16031,
+   "status": "done",
+   "metrics": {
+    "orders rejected": 1099,
+    "orders accepted": 48901
+   },
+   "table": {
+    "title": "Why rows were rejected",
+    "columns": [
+     "reject_reason",
+     "count"
+    ],
+    "rows": [
+     [
+      "quantity not positive",
+      220
+     ],
+     [
+      "unreadable timestamp",
+      189
+     ],
+     [
+      "missing order id",
+      187
+     ],
+     [
+      "duplicate order id",
+      182
+     ],
+     [
+      "unknown product",
+      167
+     ],
+     [
+      "price not positive",
+      154
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 15034,
+     "text": "rejected 1099 of 50000 orders"
+    }
+   ]
+  },
+  {
+   "id": "write",
+   "label": "Write partitioned Parquet",
+   "tool": "PySpark",
+   "start_ms": 16031,
+   "end_ms": 19982,
+   "status": "done",
+   "metrics": {
+    "rows stored for 2026-12-21": 48901,
+    "days in the table": 1
+   },
+   "table": {
+    "title": "Curated orders",
+    "columns": [
+     "order_id",
+     "product_id",
+     "quantity",
+     "amount",
+     "ordered_at"
+    ],
+    "rows": [
+     [
+      "20261221-000011",
+      "P009",
+      3,
+      9897.0,
+      "2026-12-21 14:59:10"
+     ],
+     [
+      "20261221-000022",
+      "P014",
+      2,
+      700.0,
+      "2026-12-21 06:54:46"
+     ],
+     [
+      "20261221-000024",
+      "P005",
+      1,
+      519.2,
+      "2026-12-21 22:03:55"
+     ],
+     [
+      "20261221-000028",
+      "P007",
+      1,
+      1399.0,
+      "2026-12-21 20:49:46"
+     ],
+     [
+      "20261221-000032",
+      "P002",
+      1,
+      399.0,
+      "2026-12-21 23:59:59"
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 19532,
+     "text": "curated/orders now holds 48901 rows for 2026-12-21"
+    }
+   ]
+  },
+  {
+   "id": "marts",
+   "label": "Build business tables",
+   "tool": "PySpark",
+   "start_ms": 19982,
+   "end_ms": 25715,
+   "status": "done",
+   "metrics": {},
+   "table": {
+    "title": "Best converting products",
+    "columns": [
+     "product_name",
+     "viewed",
+     "carted",
+     "bought",
+     "conversion_pct"
+    ],
+    "rows": [
+     [
+      "Mystery novel",
+      10165,
+      3084,
+      1427,
+      14.0
+     ],
+     [
+      "Power bank",
+      10434,
+      3137,
+      1452,
+      13.9
+     ],
+     [
+      "SQL workbook",
+      10265,
+      3055,
+      1422,
+      13.9
+     ],
+     [
+      "Steel bottle",
+      10507,
+      3105,
+      1449,
+      13.8
+     ],
+     [
+      "Table lamp",
+      10538,
+      3101,
+      1450,
+      13.8
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 25094,
+     "text": "finished in 18.3 s"
+    }
+   ]
+  }
+ ]
+}

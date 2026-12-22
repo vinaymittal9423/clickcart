@@ -1,0 +1,485 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: ClickCart live pipeline. Every resource is pay-per-use; nothing here bills while idle except stored bytes.
+
+Parameters:
+  CodeBucket: {Type: String}
+  CodeKey: {Type: String}
+  StateMachineKey: {Type: String}
+  AlertEmail:
+    Type: String
+    Description: Receives budget and failed-run alerts.
+  MonthlyBudgetUsd: {Type: Number, Default: 5}
+  VercelTeam:
+    Type: String
+    Default: ""
+    Description: Team part of your Vercel URL (vercel.com/THIS). Leave empty until the Vercel project exists.
+  VercelProject: {Type: String, Default: clickcart}
+  CreateVercelIdentityProvider:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Use false when this AWS account already trusts the same Vercel team.
+  NightlyRun:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [ENABLED, DISABLED]
+  SnowflakeUserArn:
+    Type: String
+    Default: ""
+    Description: STORAGE_AWS_IAM_USER_ARN, printed by snowflake/load.py setup.
+  SnowflakeExternalId: {Type: String, Default: "", NoEcho: true}
+
+Conditions:
+  HasVercel: !Not [!Equals [!Ref VercelTeam, ""]]
+  MakeVercelProvider: !And [!Condition HasVercel, !Equals [!Ref CreateVercelIdentityProvider, "true"]]
+  HasSnowflake: !Not [!Equals [!Ref SnowflakeUserArn, ""]]
+
+Resources:
+  # Storage -------------------------------------------------------------------
+  Lake:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "clickcart-lake-${AWS::AccountId}-${AWS::Region}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          # Visitor runs are disposable. The batch lake under lake/ is kept and tiered instead.
+          - {Id: raw, Status: Enabled, Prefix: raw/, ExpirationInDays: 7}
+          - {Id: clean, Status: Enabled, Prefix: clean/, ExpirationInDays: 7}
+          - {Id: rejected, Status: Enabled, Prefix: rejected/, ExpirationInDays: 7}
+          - {Id: marts, Status: Enabled, Prefix: marts/, ExpirationInDays: 7}
+          - {Id: athena, Status: Enabled, Prefix: athena-results/, ExpirationInDays: 1}
+          - Id: tier-batch-lake
+            Status: Enabled
+            Prefix: lake/raw/
+            Transitions: [{StorageClass: STANDARD_IA, TransitionInDays: 30}]
+          - Id: abandoned-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}
+
+  LakePolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Lake
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt Lake.Arn, !Sub "${Lake.Arn}/*"]
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  Usage:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}]
+      TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}
+
+  # Catalog -------------------------------------------------------------------
+  # Partition projection means no crawler and no MSCK REPAIR: Athena works out the path from run_id.
+  Database:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput: {Name: clickcart}
+
+  CleanOrders:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref Database
+      TableInput:
+        Name: clean_orders
+        TableType: EXTERNAL_TABLE
+        PartitionKeys: [{Name: run_id, Type: string}]
+        Parameters:
+          classification: json
+          projection.enabled: "true"
+          projection.run_id.type: injected
+          storage.location.template: !Sub "s3://${Lake}/clean/orders/run_id=${!run_id}/"
+        StorageDescriptor:
+          Location: !Sub "s3://${Lake}/clean/orders/"
+          InputFormat: org.apache.hadoop.mapred.TextInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat
+          SerdeInfo: {SerializationLibrary: org.openx.data.jsonserde.JsonSerDe}
+          Columns:
+            - {Name: order_id, Type: string}
+            - {Name: customer_id, Type: string}
+            - {Name: product_id, Type: string}
+            - {Name: quantity, Type: int}
+            - {Name: unit_price, Type: double}
+            - {Name: city, Type: string}
+            - {Name: status, Type: string}
+            - {Name: ordered_at, Type: string}
+            - {Name: amount, Type: double}
+
+  RejectedOrders:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref Database
+      TableInput:
+        Name: rejected_orders
+        TableType: EXTERNAL_TABLE
+        PartitionKeys: [{Name: run_id, Type: string}]
+        Parameters:
+          classification: json
+          projection.enabled: "true"
+          projection.run_id.type: injected
+          storage.location.template: !Sub "s3://${Lake}/rejected/orders/run_id=${!run_id}/"
+        StorageDescriptor:
+          Location: !Sub "s3://${Lake}/rejected/orders/"
+          InputFormat: org.apache.hadoop.mapred.TextInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat
+          SerdeInfo: {SerializationLibrary: org.openx.data.jsonserde.JsonSerDe}
+          Columns:
+            - {Name: order_id, Type: string}
+            - {Name: product_id, Type: string}
+            - {Name: quantity, Type: int}
+            - {Name: unit_price, Type: double}
+            - {Name: ordered_at, Type: string}
+            - {Name: reject_reason, Type: string}
+
+  Products:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref Database
+      TableInput:
+        Name: products
+        TableType: EXTERNAL_TABLE
+        Parameters: {classification: json}
+        StorageDescriptor:
+          Location: !Sub "s3://${Lake}/ref/products/"
+          InputFormat: org.apache.hadoop.mapred.TextInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat
+          SerdeInfo: {SerializationLibrary: org.openx.data.jsonserde.JsonSerDe}
+          Columns:
+            - {Name: product_id, Type: string}
+            - {Name: product_name, Type: string}
+            - {Name: category, Type: string}
+            - {Name: list_price, Type: double}
+
+  CategorySales:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref Database
+      TableInput:
+        Name: category_sales
+        TableType: EXTERNAL_TABLE
+        PartitionKeys: [{Name: run_id, Type: string}]
+        Parameters:
+          classification: parquet
+          projection.enabled: "true"
+          projection.run_id.type: injected
+          storage.location.template: !Sub "s3://${Lake}/marts/category_sales/run_id=${!run_id}/"
+        StorageDescriptor:
+          Location: !Sub "s3://${Lake}/marts/category_sales/"
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          SerdeInfo: {SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe}
+          Columns:
+            - {Name: category, Type: string}
+            - {Name: orders, Type: bigint}
+            - {Name: units, Type: bigint}
+            - {Name: revenue, Type: double}
+
+  WorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Properties:
+      Name: clickcart
+      RecursiveDeleteOption: true
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        PublishCloudWatchMetricsEnabled: false
+        BytesScannedCutoffPerQuery: 104857600 # stop any query that tries to read more than 100 MB
+        ResultConfiguration:
+          OutputLocation: !Sub "s3://${Lake}/athena-results/"
+          EncryptionConfiguration: {EncryptionOption: SSE_S3}
+
+  # Read-only querying, shared by the pipeline and the website's API.
+  QueryLake:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ["athena:StartQueryExecution", "athena:GetQueryExecution", "athena:StopQueryExecution"]
+            Resource: !Sub "arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${WorkGroup}"
+          - Effect: Allow
+            Action: ["glue:GetDatabase", "glue:GetTable", "glue:GetPartitions", "glue:GetPartition"]
+            Resource:
+              - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+              - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${Database}"
+              - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/${Database}/*"
+          - Effect: Allow
+            Action: ["s3:GetObject", "s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"]
+            Resource: [!GetAtt Lake.Arn, !Sub "${Lake.Arn}/*"]
+
+  # Compute -------------------------------------------------------------------
+  StepsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: "sts:AssumeRole"}]
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"]
+      Policies:
+        - PolicyName: lake
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:GetObject", "s3:PutObject"]
+                Resource:
+                  - !Sub "${Lake.Arn}/raw/*"
+                  - !Sub "${Lake.Arn}/clean/*"
+                  - !Sub "${Lake.Arn}/rejected/*"
+                  - !Sub "${Lake.Arn}/ref/*"
+              - Effect: Allow
+                Action: "s3:GetObject"
+                Resource: !Sub "${Lake.Arn}/athena-results/*"
+              - Effect: Allow
+                Action: "athena:GetQueryResults"
+                Resource: !Sub "arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${WorkGroup}"
+
+  StepsFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: steps.handler
+      Role: !GetAtt StepsRole.Arn
+      MemorySize: 512
+      Timeout: 30
+      Code: {S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey}
+      Environment:
+        Variables: {BUCKET: !Ref Lake, DATABASE: !Ref Database}
+
+  StepsLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub "/aws/lambda/${StepsFunction}", RetentionInDays: 14}
+
+  PipelineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: states.amazonaws.com}, Action: "sts:AssumeRole"}]
+      ManagedPolicyArns: [!Ref QueryLake]
+      Policies:
+        - PolicyName: run
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: "lambda:InvokeFunction", Resource: !GetAtt StepsFunction.Arn}
+              - Effect: Allow
+                Action: ["s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
+                Resource: [!Sub "${Lake.Arn}/marts/*", !Sub "${Lake.Arn}/athena-results/*"]
+
+  Pipeline:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: clickcart-orders
+      StateMachineType: STANDARD
+      RoleArn: !GetAtt PipelineRole.Arn
+      DefinitionS3Location: {Bucket: !Ref CodeBucket, Key: !Ref StateMachineKey}
+      DefinitionSubstitutions:
+        StepsFunction: !GetAtt StepsFunction.Arn
+        WorkGroup: !Ref WorkGroup
+
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: "sts:AssumeRole"}]
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        - !Ref QueryLake
+      Policies:
+        - PolicyName: api
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: "states:StartExecution", Resource: !Ref Pipeline}
+              - Effect: Allow
+                Action: ["states:DescribeExecution", "states:GetExecutionHistory"]
+                Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:${Pipeline.Name}:*"
+              - {Effect: Allow, Action: "dynamodb:UpdateItem", Resource: !GetAtt Usage.Arn}
+              - Effect: Allow
+                Action: "athena:GetQueryResults"
+                Resource: !Sub "arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${WorkGroup}"
+              - {Effect: Allow, Action: "s3:PutObject", Resource: !Sub "${Lake.Arn}/athena-results/*"}
+
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: clickcart-api
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: api.handler
+      Role: !GetAtt ApiRole.Arn
+      MemorySize: 512
+      Timeout: 30
+      Code: {S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey}
+      Environment:
+        Variables:
+          BUCKET: !Ref Lake
+          DATABASE: !Ref Database
+          WORKGROUP: !Ref WorkGroup
+          STATE_MACHINE: !Ref Pipeline
+          USAGE_TABLE: !Ref Usage
+          RUNS_PER_DAY: "30"
+          RUNS_PER_VISITOR: "6"
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub "/aws/lambda/${ApiFunction}", RetentionInDays: 14}
+
+  # Schedule and alerts ---------------------------------------------------------
+  Alerts:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription: [{Protocol: email, Endpoint: !Ref AlertEmail}]
+
+  AlertsPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref Alerts]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Sid: Events, Effect: Allow, Principal: {Service: events.amazonaws.com}, Action: "sns:Publish", Resource: !Ref Alerts}
+
+  FailedRun:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Email when a run fails, except the stop that a visitor asked to see.
+      EventPattern:
+        source: [aws.states]
+        detail-type: [Step Functions Execution Status Change]
+        detail:
+          stateMachineArn: [!Ref Pipeline]
+          $or:
+            - status: [TIMED_OUT]
+            - status: [FAILED]
+              error: [{anything-but: TooManyBadRows}]
+      Targets: [{Id: email, Arn: !Ref Alerts}]
+
+  ScheduleRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: scheduler.amazonaws.com}, Action: "sts:AssumeRole"}]
+      Policies:
+        - PolicyName: start
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement: [{Effect: Allow, Action: "states:StartExecution", Resource: !Ref Pipeline}]
+
+  Nightly:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      ScheduleExpression: cron(37 1 * * ? *)
+      ScheduleExpressionTimezone: Asia/Kolkata
+      State: !Ref NightlyRun
+      FlexibleTimeWindow: {Mode: "OFF"}
+      Target:
+        Arn: !Ref Pipeline
+        RoleArn: !GetAtt ScheduleRole.Arn
+        Input: '{"run_id": "<aws.scheduler.execution-id>", "scenario": "clean"}'
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: clickcart-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref MonthlyBudgetUsd, Unit: USD}
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 20}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+
+  # Access from outside AWS -------------------------------------------------------
+  # Vercel proves its identity with a short-lived token, so no AWS key is ever stored there.
+  VercelProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeVercelProvider
+    Properties:
+      Url: !Sub "https://oidc.vercel.com/${VercelTeam}"
+      ClientIdList: [!Sub "https://vercel.com/${VercelTeam}"]
+
+  WebsiteRole:
+    Type: AWS::IAM::Role
+    Condition: HasVercel
+    Properties:
+      RoleName: clickcart-website
+      # The tag also makes CloudFormation create the identity provider before this role.
+      Tags: [{Key: trusted-provider, Value: !If [MakeVercelProvider, !Ref VercelProvider, existing]}]
+      AssumeRolePolicyDocument: !Sub |
+        {
+          "Version": "2012-10-17",
+          "Statement": [{
+            "Effect": "Allow",
+            "Principal": {"Federated": "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/oidc.vercel.com/${VercelTeam}"},
+            "Action": "sts:AssumeRoleWithWebIdentity",
+            "Condition": {"StringEquals": {
+              "oidc.vercel.com/${VercelTeam}:aud": "https://vercel.com/${VercelTeam}",
+              "oidc.vercel.com/${VercelTeam}:sub": "owner:${VercelTeam}:project:${VercelProject}:environment:production"
+            }}
+          }]
+        }
+      Policies:
+        - PolicyName: call-api
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement: [{Effect: Allow, Action: "lambda:InvokeFunction", Resource: !GetAtt ApiFunction.Arn}]
+
+  SnowflakeRole:
+    Type: AWS::IAM::Role
+    Condition: HasSnowflake
+    Properties:
+      RoleName: clickcart-snowflake
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Ref SnowflakeUserArn}
+            Action: "sts:AssumeRole"
+            Condition: {StringEquals: {"sts:ExternalId": !Ref SnowflakeExternalId}}
+      Policies:
+        - PolicyName: read-curated
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: ["s3:GetObject", "s3:GetObjectVersion"], Resource: !Sub "${Lake.Arn}/lake/curated/*"}
+              - Effect: Allow
+                Action: ["s3:ListBucket", "s3:GetBucketLocation"]
+                Resource: !GetAtt Lake.Arn
+                Condition: {StringLikeIfExists: {"s3:prefix": ["lake/curated/*"]}}
+
+Outputs:
+  LakeBucket: {Value: !Ref Lake}
+  PipelineArn: {Value: !Ref Pipeline}
+  ApiFunctionName: {Value: !Ref ApiFunction}
+  WebsiteRoleArn: {Condition: HasVercel, Value: !GetAtt WebsiteRole.Arn}

@@ -1,0 +1,80 @@
+{
+  "Comment": "Orders: receive, check, model, publish. Stops itself when too much of a delivery is bad.",
+  "StartAt": "Ingest",
+  "TimeoutSeconds": 180,
+  "States": {
+    "Ingest": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${StepsFunction}",
+        "Payload": {"step": "ingest", "run_id.$": "$.run_id", "scenario.$": "$.scenario"}
+      },
+      "ResultSelector": {"metrics.$": "$.Payload.metrics", "table.$": "$.Payload.table"},
+      "ResultPath": "$.ingest",
+      "Retry": [{"ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2}],
+      "Next": "Validate"
+    },
+    "Validate": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${StepsFunction}",
+        "Payload": {"step": "validate", "run_id.$": "$.run_id", "scenario.$": "$.scenario", "attempt.$": "$$.State.RetryCount"}
+      },
+      "ResultSelector": {
+        "metrics.$": "$.Payload.metrics",
+        "table.$": "$.Payload.table",
+        "reject_rate.$": "$.Payload.reject_rate",
+        "build_sql.$": "$.Payload.build_sql",
+        "read_sql.$": "$.Payload.read_sql"
+      },
+      "ResultPath": "$.validate",
+      "Retry": [
+        {"ErrorEquals": ["SourceUnavailable"], "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2},
+        {"ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2}
+      ],
+      "Next": "EnoughGoodRows"
+    },
+    "EnoughGoodRows": {
+      "Type": "Choice",
+      "Choices": [{"Variable": "$.validate.reject_rate", "NumericGreaterThan": 0.3, "Next": "StopRun"}],
+      "Default": "BuildMart"
+    },
+    "StopRun": {
+      "Type": "Fail",
+      "Error": "TooManyBadRows",
+      "Cause": "More than 30% of the delivery was rejected, so nothing was published."
+    },
+    "BuildMart": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "Parameters": {"QueryString.$": "$.validate.build_sql", "WorkGroup": "${WorkGroup}"},
+      "ResultSelector": {"scanned_bytes.$": "$.QueryExecution.Statistics.DataScannedInBytes"},
+      "ResultPath": "$.build",
+      "Next": "ReadMart"
+    },
+    "ReadMart": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "Parameters": {"QueryString.$": "$.validate.read_sql", "WorkGroup": "${WorkGroup}"},
+      "ResultSelector": {
+        "query_id.$": "$.QueryExecution.QueryExecutionId",
+        "scanned_bytes.$": "$.QueryExecution.Statistics.DataScannedInBytes"
+      },
+      "ResultPath": "$.read",
+      "Next": "Publish"
+    },
+    "Publish": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${StepsFunction}",
+        "Payload": {"step": "publish", "run_id.$": "$.run_id", "query_id.$": "$.read.query_id"}
+      },
+      "ResultSelector": {"metrics.$": "$.Payload.metrics", "table.$": "$.Payload.table"},
+      "ResultPath": "$.publish",
+      "End": true
+    }
+  }
+}
