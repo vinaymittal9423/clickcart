@@ -10,6 +10,9 @@ x-tools: &tools
   environment:
     KAFKA_BROKER: kafka:19092
     CLICKCART_ENVIRONMENT: Docker
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: safe.directory
+    GIT_CONFIG_VALUE_0: /opt/clickcart
   volumes:
     - .:/opt/clickcart
     # Reuses your AWS sign-in. Read-only, and never copied into the image.

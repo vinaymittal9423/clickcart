@@ -1,24 +1,24 @@
 {
  "id": "spark_batch",
- "recorded_at": "2026-12-22T18:20:56+00:00",
- "environment": "Linux build workspace, Python 3.13.18",
- "commit": null,
+ "recorded_at": "2026-12-27T18:10:35+00:00",
+ "environment": "Docker, Python 3.12.12",
+ "commit": "90a7c16",
  "commands": [
-  "python -m pipeline.generate --day 2026-12-21",
-  "python spark/batch_job.py --day 2026-12-21"
+  "python -m pipeline.generate --day 2026-12-26",
+  "python spark/batch_job.py --day 2026-12-26"
  ],
- "duration_ms": 25718,
+ "duration_ms": 45622,
  "steps": [
   {
    "id": "generate",
    "label": "Create the day's data",
    "tool": "Python",
-   "start_ms": 1,
-   "end_ms": 1580,
+   "start_ms": 8,
+   "end_ms": 10560,
    "status": "done",
    "metrics": {
     "orders written": 50000,
-    "clicks written": 252625,
+    "clicks written": 253141,
     "customers written": 5000,
     "products written": 16
    },
@@ -34,62 +34,62 @@
     ],
     "rows": [
      [
-      "20261221-000001",
-      "C02012",
-      "P010",
-      3,
-      2199,
-      "2026-12-21T18:56:25Z"
+      "20261226-000001",
+      "C03495",
+      "P006",
+      1,
+      1199,
+      "2026-12-26T16:23:27Z"
      ],
      [
-      "20261221-000002",
-      "C04494",
+      "20261226-000002",
+      "C03394",
       "P009",
       1,
-      2639.2,
-      "2026-12-21T22:10:20Z"
+      3299,
+      "2026-12-26T15:30:11Z"
      ],
      [
-      "20261221-000003",
-      "C01094",
-      "P009",
-      1,
-      2639.2,
-      "2026-12-21T18:38:04Z"
-     ],
-     [
-      "20261221-000004",
-      "C04116",
+      "20261226-000003",
+      "C03996",
       "P008",
       1,
       499,
-      "2026-12-21T23:59:59Z"
+      "2026-12-26T23:59:59Z"
      ],
      [
-      "20261221-000005",
-      "C04016",
+      "20261226-000004",
+      "C01480",
+      "P012",
+      1,
+      359.2,
+      "2026-12-26T22:18:17Z"
+     ],
+     [
+      "20261226-000005",
+      "C04406",
       "P016",
       1,
       199,
-      "2026-12-21T17:17:01Z"
+      "2026-12-26T16:19:15Z"
      ]
     ]
    },
    "log": [
     {
-     "at_ms": 1569,
+     "at_ms": 10547,
      "text": "wrote 50000 orders"
     },
     {
-     "at_ms": 1569,
-     "text": "wrote 252625 clicks"
+     "at_ms": 10547,
+     "text": "wrote 253141 clicks"
     },
     {
-     "at_ms": 1569,
+     "at_ms": 10547,
      "text": "wrote 5000 customers"
     },
     {
-     "at_ms": 1569,
+     "at_ms": 10547,
      "text": "wrote 16 products"
     }
    ]
@@ -98,8 +98,8 @@
    "id": "spark",
    "label": "Start Spark",
    "tool": "PySpark",
-   "start_ms": 1581,
-   "end_ms": 6834,
+   "start_ms": 10561,
+   "end_ms": 17704,
    "status": "done",
    "metrics": {},
    "table": null,
@@ -109,12 +109,12 @@
    "id": "read",
    "label": "Read raw files",
    "tool": "PySpark",
-   "start_ms": 6834,
-   "end_ms": 11166,
+   "start_ms": 17704,
+   "end_ms": 22839,
    "status": "done",
    "metrics": {
     "orders read": 50000,
-    "clicks read": 252625
+    "clicks read": 253141
    },
    "table": {
     "title": "Raw orders",
@@ -127,46 +127,46 @@
     ],
     "rows": [
      [
-      "20261221-000001",
-      "P010",
-      3,
-      2199.0,
-      "2026-12-21T18:56:25Z"
+      "20261226-000001",
+      "P006",
+      1,
+      1199.0,
+      "2026-12-26T16:23:27Z"
      ],
      [
-      "20261221-000002",
+      "20261226-000002",
       "P009",
       1,
-      2639.2,
-      "2026-12-21T22:10:20Z"
+      3299.0,
+      "2026-12-26T15:30:11Z"
      ],
      [
-      "20261221-000003",
-      "P009",
-      1,
-      2639.2,
-      "2026-12-21T18:38:04Z"
-     ],
-     [
-      "20261221-000004",
+      "20261226-000003",
       "P008",
       1,
       499.0,
-      "2026-12-21T23:59:59Z"
+      "2026-12-26T23:59:59Z"
      ],
      [
-      "20261221-000005",
+      "20261226-000004",
+      "P012",
+      1,
+      359.2,
+      "2026-12-26T22:18:17Z"
+     ],
+     [
+      "20261226-000005",
       "P016",
       1,
       199.0,
-      "2026-12-21T17:17:01Z"
+      "2026-12-26T16:19:15Z"
      ]
     ]
    },
    "log": [
     {
-     "at_ms": 10994,
-     "text": "read 50000 orders and 252625 clicks for 2026-12-21"
+     "at_ms": 22404,
+     "text": "read 50000 orders and 253141 clicks for 2026-12-26"
     }
    ]
   },
@@ -174,12 +174,12 @@
    "id": "check",
    "label": "Check and de-duplicate",
    "tool": "PySpark",
-   "start_ms": 11166,
-   "end_ms": 16031,
+   "start_ms": 22839,
+   "end_ms": 25882,
    "status": "done",
    "metrics": {
-    "orders rejected": 1099,
-    "orders accepted": 48901
+    "orders rejected": 957,
+    "orders accepted": 49043
    },
    "table": {
     "title": "Why rows were rejected",
@@ -189,35 +189,35 @@
     ],
     "rows": [
      [
-      "quantity not positive",
-      220
-     ],
-     [
-      "unreadable timestamp",
-      189
-     ],
-     [
-      "missing order id",
-      187
-     ],
-     [
       "duplicate order id",
-      182
+      195
      ],
      [
       "unknown product",
-      167
+      183
      ],
      [
       "price not positive",
-      154
+      155
+     ],
+     [
+      "quantity not positive",
+      146
+     ],
+     [
+      "unreadable timestamp",
+      140
+     ],
+     [
+      "missing order id",
+      138
      ]
     ]
    },
    "log": [
     {
-     "at_ms": 15034,
-     "text": "rejected 1099 of 50000 orders"
+     "at_ms": 25366,
+     "text": "rejected 957 of 50000 orders"
     }
    ]
   },
@@ -225,11 +225,11 @@
    "id": "write",
    "label": "Write partitioned Parquet",
    "tool": "PySpark",
-   "start_ms": 16031,
-   "end_ms": 19982,
+   "start_ms": 25882,
+   "end_ms": 36650,
    "status": "done",
    "metrics": {
-    "rows stored for 2026-12-21": 48901,
+    "rows stored for 2026-12-26": 49043,
     "days in the table": 1
    },
    "table": {
@@ -243,46 +243,46 @@
     ],
     "rows": [
      [
-      "20261221-000011",
-      "P009",
-      3,
-      9897.0,
-      "2026-12-21 14:59:10"
-     ],
-     [
-      "20261221-000022",
-      "P014",
-      2,
-      700.0,
-      "2026-12-21 06:54:46"
-     ],
-     [
-      "20261221-000024",
-      "P005",
-      1,
-      519.2,
-      "2026-12-21 22:03:55"
-     ],
-     [
-      "20261221-000028",
+      "20261226-000009",
       "P007",
       1,
-      1399.0,
-      "2026-12-21 20:49:46"
+      1119.2,
+      "2026-12-26 20:12:02"
      ],
      [
-      "20261221-000032",
-      "P002",
+      "20261226-000010",
+      "P006",
       1,
-      399.0,
-      "2026-12-21 23:59:59"
+      1199.0,
+      "2026-12-26 10:00:36"
+     ],
+     [
+      "20261226-000012",
+      "P012",
+      3,
+      1077.6,
+      "2026-12-26 18:06:18"
+     ],
+     [
+      "20261226-000020",
+      "P010",
+      3,
+      5937.3,
+      "2026-12-26 17:46:46"
+     ],
+     [
+      "20261226-000025",
+      "P007",
+      1,
+      1119.2,
+      "2026-12-26 14:58:31"
      ]
     ]
    },
    "log": [
     {
-     "at_ms": 19532,
-     "text": "curated/orders now holds 48901 rows for 2026-12-21"
+     "at_ms": 35869,
+     "text": "curated/orders now holds 49043 rows for 2026-12-26"
     }
    ]
   },
@@ -290,8 +290,8 @@
    "id": "marts",
    "label": "Build business tables",
    "tool": "PySpark",
-   "start_ms": 19982,
-   "end_ms": 25715,
+   "start_ms": 36650,
+   "end_ms": 45487,
    "status": "done",
    "metrics": {},
    "table": {
@@ -305,46 +305,46 @@
     ],
     "rows": [
      [
-      "Mystery novel",
-      10165,
-      3084,
-      1427,
-      14.0
-     ],
-     [
-      "Power bank",
-      10434,
-      3137,
-      1452,
-      13.9
-     ],
-     [
-      "SQL workbook",
-      10265,
-      3055,
-      1422,
-      13.9
-     ],
-     [
-      "Steel bottle",
-      10507,
-      3105,
-      1449,
-      13.8
+      "Storage box",
+      10336,
+      3200,
+      1494,
+      14.5
      ],
      [
       "Table lamp",
-      10538,
-      3101,
-      1450,
+      10240,
+      3048,
+      1430,
+      14.0
+     ],
+     [
+      "Cotton bedsheet",
+      10294,
+      3038,
+      1421,
       13.8
+     ],
+     [
+      "Running shoes",
+      10267,
+      3072,
+      1416,
+      13.8
+     ],
+     [
+      "Denim jacket",
+      10545,
+      3117,
+      1443,
+      13.7
      ]
     ]
    },
    "log": [
     {
-     "at_ms": 25094,
-     "text": "finished in 18.3 s"
+     "at_ms": 44502,
+     "text": "finished in 26.8 s"
     }
    ]
   }
