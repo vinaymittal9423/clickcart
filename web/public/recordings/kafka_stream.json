@@ -1,0 +1,264 @@
+{
+ "id": "kafka_stream",
+ "recorded_at": "2026-12-27T22:56:06+00:00",
+ "environment": "Docker, Python 3.12.12",
+ "commit": "2d5630f",
+ "commands": [
+  "spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.1 streaming/stream_job.py --seconds 60 --checkpoint /tmp/clickcart-1798412086",
+  "python -m streaming.producer"
+ ],
+ "duration_ms": 80130,
+ "steps": [
+  {
+   "id": "consume",
+   "label": "Keep a live funnel",
+   "tool": "Spark Structured Streaming",
+   "start_ms": 12,
+   "end_ms": 79825,
+   "status": "done",
+   "metrics": {
+    "windows updated": 4,
+    "events counted": 5969
+   },
+   "table": {
+    "title": "Live funnel, 10-second windows",
+    "columns": [
+     "window_start",
+     "view",
+     "cart",
+     "purchase"
+    ],
+    "rows": [
+     [
+      "22:54:40",
+      279,
+      79,
+      39
+     ],
+     [
+      "22:54:50",
+      1423,
+      390,
+      176
+     ],
+     [
+      "22:55:00",
+      1396,
+      409,
+      184
+     ],
+     [
+      "22:55:10",
+      1122,
+      320,
+      152
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 23738,
+     "text": "batch 0: 3 windows updated, newest ['22:55:00', 433, 113, 48]"
+    },
+    {
+     "at_ms": 25246,
+     "text": "batch 1: 2 windows updated, newest ['22:55:10', 141, 40, 19]"
+    },
+    {
+     "at_ms": 29366,
+     "text": "batch 2: 1 windows updated, newest ['22:55:10', 700, 200, 97]"
+    },
+    {
+     "at_ms": 34365,
+     "text": "batch 3: 1 windows updated, newest ['22:55:10', 1122, 320, 152]"
+    }
+   ]
+  },
+  {
+   "id": "produce",
+   "label": "Send click events",
+   "tool": "Kafka",
+   "start_ms": 14,
+   "end_ms": 31896,
+   "status": "done",
+   "metrics": {
+    "events delivered": 6000
+   },
+   "table": {
+    "title": "Events as sent",
+    "columns": [
+     "session_id",
+     "product_id",
+     "event_type",
+     "event_at"
+    ],
+    "rows": [
+     [
+      "S20261227000001",
+      "P004",
+      "view",
+      "2026-12-27T22:54:48Z"
+     ],
+     [
+      "S20261227000001",
+      "P015",
+      "view",
+      "2026-12-27T22:54:48Z"
+     ],
+     [
+      "S20261227000001",
+      "P015",
+      "cart",
+      "2026-12-27T22:54:48Z"
+     ],
+     [
+      "S20261227000001",
+      "P015",
+      "purchase",
+      "2026-12-27T22:54:48Z"
+     ],
+     [
+      "S20261227000001",
+      "P013",
+      "view",
+      "2026-12-27T22:54:48Z"
+     ]
+    ]
+   },
+   "log": [
+    {
+     "at_ms": 1482,
+     "text": "created topic clicks"
+    },
+    {
+     "at_ms": 1482,
+     "text": "created topic clicks.unreadable"
+    },
+    {
+     "at_ms": 1810,
+     "text": "sent 200 events"
+    },
+    {
+     "at_ms": 2807,
+     "text": "sent 400 events"
+    },
+    {
+     "at_ms": 3812,
+     "text": "sent 600 events"
+    },
+    {
+     "at_ms": 4805,
+     "text": "sent 800 events"
+    },
+    {
+     "at_ms": 5807,
+     "text": "sent 1000 events"
+    },
+    {
+     "at_ms": 6811,
+     "text": "sent 1200 events"
+    },
+    {
+     "at_ms": 7805,
+     "text": "sent 1400 events"
+    },
+    {
+     "at_ms": 8808,
+     "text": "sent 1600 events"
+    },
+    {
+     "at_ms": 9807,
+     "text": "sent 1800 events"
+    },
+    {
+     "at_ms": 10806,
+     "text": "sent 2000 events"
+    },
+    {
+     "at_ms": 11807,
+     "text": "sent 2200 events"
+    },
+    {
+     "at_ms": 12807,
+     "text": "sent 2400 events"
+    },
+    {
+     "at_ms": 13810,
+     "text": "sent 2600 events"
+    },
+    {
+     "at_ms": 14807,
+     "text": "sent 2800 events"
+    },
+    {
+     "at_ms": 15807,
+     "text": "sent 3000 events"
+    },
+    {
+     "at_ms": 16805,
+     "text": "sent 3200 events"
+    },
+    {
+     "at_ms": 17806,
+     "text": "sent 3400 events"
+    },
+    {
+     "at_ms": 18806,
+     "text": "sent 3600 events"
+    },
+    {
+     "at_ms": 19810,
+     "text": "sent 3800 events"
+    },
+    {
+     "at_ms": 20802,
+     "text": "sent 4000 events"
+    },
+    {
+     "at_ms": 21810,
+     "text": "sent 4200 events"
+    },
+    {
+     "at_ms": 22813,
+     "text": "sent 4400 events"
+    },
+    {
+     "at_ms": 23810,
+     "text": "sent 4600 events"
+    },
+    {
+     "at_ms": 24808,
+     "text": "sent 4800 events"
+    },
+    {
+     "at_ms": 25808,
+     "text": "sent 5000 events"
+    },
+    {
+     "at_ms": 26807,
+     "text": "sent 5200 events"
+    },
+    {
+     "at_ms": 27807,
+     "text": "sent 5400 events"
+    },
+    {
+     "at_ms": 28806,
+     "text": "sent 5600 events"
+    },
+    {
+     "at_ms": 29807,
+     "text": "sent 5800 events"
+    },
+    {
+     "at_ms": 30832,
+     "text": "sent 6000 events"
+    },
+    {
+     "at_ms": 31805,
+     "text": "delivered 6000 events in 30.0 s"
+    }
+   ]
+  }
+ ]
+}
