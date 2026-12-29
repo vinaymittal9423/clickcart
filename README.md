@@ -14,11 +14,23 @@ flowchart LR
   check --> rejected[(S3 rejected)]
   clean --> athena[Athena and Glue Catalog] --> mart[(S3 marts)]
 
-  airflow[Airflow] --> spark[PySpark daily batch] --> curated[(S3 curated)] --> snow[Snowflake star schema]
+  airflow[Airflow] --> spark[PySpark daily batch] --> curated[(S3 curated)] --> snow[Snowflake star schema, planned]
   clicks[Click events] --> kafka[Kafka] --> stream[Spark Structured Streaming]
 ```
 
-Paid labs run the same Spark file on **Glue** and **EMR Serverless**, stream clicks through **Kinesis and Firehose**, and load **Redshift Serverless**. They are created, recorded and deleted.
+**Planned next:** the code is written but has not been run yet for the **Snowflake** load, and for the paid labs that run the same Spark file on **Glue** and **EMR Serverless** and stream clicks through **Kinesis and Firehose**. **Redshift Serverless** was loaded by hand, as shown below.
+
+## Redshift: the same answer from a second engine
+
+I loaded one day of Spark's output (49,043 orders) from S3 into Redshift Serverless with `COPY`, using an IAM role that can only read the curated folder. Sales by category matched Spark's result exactly.
+
+![Sales by category in Redshift](docs/screenshots/redshift-category-sales.png)
+
+The 16-row product table is copied to every node (`DISTSTYLE ALL`), and orders are distributed by product (`DISTKEY`). The plan shows `DS_DIST_ALL_NONE`: the join moved no data between nodes.
+
+![Query plan showing DS_DIST_ALL_NONE](docs/screenshots/redshift-query-plan.png)
+
+The SQL is in [aws/redshift.sql](aws/redshift.sql).
 
 ## Choices worth asking about
 
@@ -27,8 +39,8 @@ Paid labs run the same Spark file on **Glue** and **EMR Serverless**, stream cli
 | Rejected rows are stored with a reason | A dropped row is a silent error. A stored one can be fixed and replayed |
 | The run stops above 30% bad rows | Late numbers are better than wrong ones |
 | Partition projection, no crawler | Athena works out the folder from the run id, so there is nothing to schedule or repair |
-| Every day can be re-run safely | Spark replaces one partition, Snowflake merges by order id |
-| Customer history kept as type 2 rows | Sales by city use the city the customer lived in on that day |
+| Every day can be re-run safely | Spark replaces one partition. The Snowflake load (planned) merges by order id |
+| Customer history kept as type 2 rows (Snowflake, planned) | Sales by city use the city the customer lived in on that day |
 | Limits enforced in AWS, not in the site | The site's role can call one function, so the limits cannot be bypassed |
 
 ## Try it on your computer
