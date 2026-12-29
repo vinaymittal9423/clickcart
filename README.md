@@ -18,7 +18,7 @@ flowchart LR
   clicks[Click events] --> kafka[Kafka] --> stream[Spark Structured Streaming]
 ```
 
-**Planned next:** the code is written but has not been run yet for the **Snowflake** load, and for the paid labs that run the same Spark file on **Glue** and **EMR Serverless** and stream clicks through **Kinesis and Firehose**. **Redshift Serverless** was loaded by hand, as shown below.
+**Planned next:** the code is written but has not been run yet for the **Snowflake** load, and for the paid labs that run the same Spark file on **Glue** and **EMR Serverless**. **Redshift Serverless** and **Kinesis with Firehose** were set up by hand in the AWS console, as shown below. The scripted version of those labs has not been run yet.
 
 ## Redshift: the same answer from a second engine
 
@@ -31,6 +31,14 @@ The 16-row product table is copied to every node (`DISTSTYLE ALL`), and orders a
 ![Query plan showing DS_DIST_ALL_NONE](docs/screenshots/redshift-query-plan.png)
 
 The SQL is in [aws/redshift.sql](aws/redshift.sql).
+
+## Kinesis: streaming on AWS
+
+Kafka carries the clicks in the main project. To compare it with the AWS service, I made a one-shard Kinesis stream, sent a few test clicks from the command line, and connected Firehose to save them in S3.
+
+![Two test clicks in the Kinesis data viewer](docs/screenshots/kinesis-clicks.png)
+
+Both clicks share a partition key, so they went to the same shard and stayed in order. They were sent before Firehose existed, so it did not deliver them: it started from new records. A click sent afterwards reached S3 about a minute later.
 
 ## Choices worth asking about
 
