@@ -18,7 +18,7 @@ flowchart LR
   clicks[Click events] --> kafka[Kafka] --> stream[Spark Structured Streaming]
 ```
 
-**Planned next:** the code is written but has not been run yet for the **Snowflake** load, and for running the same Spark file on **Glue**. **EMR Serverless**, **Redshift Serverless** and **Kinesis with Firehose** were set up by hand in the AWS console, as shown below. The scripted version of those labs has not been run yet.
+**Planned next:** the code is written but has not been run yet for the **Snowflake** load. **EMR Serverless**, **Glue**, **Redshift Serverless** and **Kinesis with Firehose** were set up by hand in the AWS console, as shown below. The scripted version of those labs has not been run yet.
 
 ## EMR Serverless: the same Spark file in the cloud
 
@@ -27,6 +27,19 @@ I ran `spark/batch_job.py`, unchanged, on EMR Serverless with one driver and two
 ![The EMR Serverless job run showing Success](docs/screenshots/emr-success.png)
 
 The job ran for 74 seconds, after about two minutes waiting for machines. No capacity is kept warm, because a daily batch can wait and idle machines cost money.
+
+## Glue: the same file again
+
+I ran the same script and day as a Glue 5.0 job with two G.1X workers. It replaced the files EMR had written for that day, and the orders matched the Docker run again: 48,992, with no differences and no duplicates.
+
+![The Glue job run showing Succeeded](docs/screenshots/glue-success.png)
+
+| Same file, same day | Workers | Job time |
+|---|---|---|
+| EMR Serverless | 1 driver and 2 executors, 2 vCPUs each | 74 s |
+| Glue | 2 G.1X workers | 121 s |
+
+This is one run of each on different machine sizes, so it is not a speed test.
 
 ## Redshift: the same answer from a second engine
 
