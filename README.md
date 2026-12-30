@@ -18,7 +18,15 @@ flowchart LR
   clicks[Click events] --> kafka[Kafka] --> stream[Spark Structured Streaming]
 ```
 
-**Planned next:** the code is written but has not been run yet for the **Snowflake** load, and for the paid labs that run the same Spark file on **Glue** and **EMR Serverless**. **Redshift Serverless** and **Kinesis with Firehose** were set up by hand in the AWS console, as shown below. The scripted version of those labs has not been run yet.
+**Planned next:** the code is written but has not been run yet for the **Snowflake** load, and for running the same Spark file on **Glue**. **EMR Serverless**, **Redshift Serverless** and **Kinesis with Firehose** were set up by hand in the AWS console, as shown below. The scripted version of those labs has not been run yet.
+
+## EMR Serverless: the same Spark file in the cloud
+
+I ran `spark/batch_job.py`, unchanged, on EMR Serverless with one driver and two executors, reading from and writing to S3. It accepted 48,992 of 50,000 orders for the day. I compared those orders with the ones Docker produced for the same day, and found no differences.
+
+![The EMR Serverless job run showing Success](docs/screenshots/emr-success.png)
+
+The job ran for 74 seconds, after about two minutes waiting for machines. No capacity is kept warm, because a daily batch can wait and idle machines cost money.
 
 ## Redshift: the same answer from a second engine
 
