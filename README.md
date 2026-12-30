@@ -41,6 +41,16 @@ I ran the same script and day as a Glue 5.0 job with two G.1X workers. It replac
 
 This is one run of each on different machine sizes, so it is not a speed test.
 
+### Glue crawler
+
+I pointed a crawler at the curated folder. In 36 seconds it added three tables and four daily partitions to the Data Catalog, covering 98,035 orders. Its column types for orders matched the table I had written by hand.
+
+![The crawler run: 3 table changes and 4 partition changes](docs/screenshots/glue-crawler.png)
+
+![The orders columns the crawler found](docs/screenshots/glue-crawler-schema.png)
+
+The live pipeline does not use a crawler, because its columns are already known and defined in the template.
+
 ## Redshift: the same answer from a second engine
 
 I loaded one day of Spark's output (49,043 orders) from S3 into Redshift Serverless with `COPY`, using an IAM role that can only read the curated folder. Sales by category matched Spark's result exactly.
