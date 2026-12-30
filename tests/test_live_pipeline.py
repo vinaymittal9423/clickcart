@@ -1,3 +1,5 @@
+from unittest import mock
+
 import pytest
 
 from tests.local_aws import LocalAws
@@ -51,6 +53,38 @@ def test_corrupt_delivery_stops_before_publishing(aws):
     assert result["status"] == "FAILED" and "30%" in result["error"]
     assert states["StopRun"]["status"] == "failed" and "BuildMart" not in states
     assert "Contents" not in aws.s3.list_objects_v2(Bucket="lake", Prefix="marts/")
+
+
+def athena_states(aws, *states):
+    """Make Athena report these states, one for each time the Lambda asks."""
+    answers = [{"QueryExecution": {"Status": {"State": s, "StateChangeReason": "bad SQL"},
+                                   "Statistics": {"DataScannedInBytes": 7}}} for s in states]
+    return mock.patch.multiple(
+        aws.athena, create=True, start_query_execution=mock.Mock(return_value={"QueryExecutionId": "q"}),
+        get_query_execution=mock.Mock(side_effect=answers), stop_query_execution=mock.Mock())
+
+
+def test_query_waits_until_athena_has_finished(aws):
+    import steps
+    with athena_states(aws, "QUEUED", "RUNNING", "SUCCEEDED"):
+        assert steps.handler({"step": "read", "sql": "SELECT 1"}, None) == {"query_id": "q", "scanned_bytes": 7}
+        assert aws.athena.get_query_execution.call_count == 3
+
+
+def test_failed_query_fails_the_run(aws):
+    with athena_states(aws, "FAILED"):
+        result = run(aws, "clean")
+    assert result["status"] == "FAILED" and "bad SQL" in result["error"]
+    assert "Publish" not in by_name(result)
+
+
+def test_slow_query_is_stopped(aws):
+    import steps
+    with athena_states(aws, "RUNNING", "RUNNING", "RUNNING"), pytest.raises(TimeoutError):
+        try:
+            steps._query("SELECT 1", wait_seconds=0.3)
+        finally:
+            aws.athena.stop_query_execution.assert_called_once_with(QueryExecutionId="q")
 
 
 @pytest.mark.parametrize("question", ["top_products", "busy_hours", "city_rank", "rejects"])

@@ -126,9 +126,9 @@ class FakeStepFunctions:
         class ExecutionDoesNotExist(Exception):
             pass
 
-    def __init__(self, athena, speed=1.0):
+    def __init__(self, speed=1.0):
         self.definition = json.loads((ROOT / "aws/state_machine.json").read_text())
-        self.athena, self.speed, self.runs = athena, speed, {}
+        self.speed, self.runs = speed, {}
 
     def start_execution(self, stateMachineArn, name, input):
         run = {"input": input, "status": "RUNNING", "events": [], "cause": None}
@@ -154,10 +154,7 @@ class FakeStepFunctions:
     def _call(self, state, data, context):
         import steps
         parameters = _fill(state["Parameters"], data, context)
-        if "lambda" in state["Resource"]:
-            return {"Payload": json.loads(json.dumps(steps.handler(parameters["Payload"], None)))}
-        query = self.athena.start_query_execution(parameters["QueryString"], "clickcart")
-        return self.athena.get_query_execution(query["QueryExecutionId"])
+        return {"Payload": json.loads(json.dumps(steps.handler(parameters["Payload"], None)))}
 
     def _execute(self, run):
         def log(kind, **details):
@@ -225,7 +222,7 @@ class LocalAws:
         import api
         import steps
         self.athena = FakeAthena(s3)
-        self.sfn = FakeStepFunctions(self.athena, self.speed)
+        self.sfn = FakeStepFunctions(self.speed)
         self.patches = [mock.patch.object(steps, "s3", s3), mock.patch.object(steps, "athena", self.athena),
                         mock.patch.object(api, "athena", self.athena), mock.patch.object(api, "sfn", self.sfn),
                         mock.patch.object(api, "table", self.table)]

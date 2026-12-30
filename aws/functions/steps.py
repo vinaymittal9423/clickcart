@@ -2,6 +2,7 @@
 import gzip
 import json
 import os
+import time
 from datetime import datetime, timedelta, timezone
 
 import boto3
@@ -10,6 +11,7 @@ from pipeline import generate, rules
 
 BUCKET = os.environ["BUCKET"]
 DATABASE = os.environ["DATABASE"]
+WORKGROUP = os.environ["WORKGROUP"]
 ORDER_COUNT = int(os.environ.get("ORDER_COUNT", "2000"))
 BAD_RATES = {"clean": 0.0, "bad_rows": 0.12, "outage": 0.0, "corrupt": 0.6}
 
@@ -84,6 +86,33 @@ def validate(event):
     }
 
 
+def _query(sql, wait_seconds=25):
+    """Athena runs the SQL. This only starts it and checks often, because these queries take about a second.
+
+    The limit is below the Lambda timeout, so a slow query ends with a clear error.
+    """
+    query_id = athena.start_query_execution(QueryString=sql, WorkGroup=WORKGROUP)["QueryExecutionId"]
+    deadline = time.monotonic() + wait_seconds
+    while time.monotonic() < deadline:
+        query = athena.get_query_execution(QueryExecutionId=query_id)["QueryExecution"]
+        state = query["Status"]["State"]
+        if state == "SUCCEEDED":
+            return {"query_id": query_id, "scanned_bytes": query["Statistics"]["DataScannedInBytes"]}
+        if state in ("FAILED", "CANCELLED"):
+            raise RuntimeError(f"Athena query {state}: {query['Status'].get('StateChangeReason', 'no reason given')}")
+        time.sleep(0.2)
+    athena.stop_query_execution(QueryExecutionId=query_id)
+    raise TimeoutError(f"Athena did not finish within {wait_seconds} seconds")
+
+
+def build(event):
+    return _query(event["sql"])
+
+
+def read(event):
+    return _query(event["sql"])
+
+
 def athena_table(query_id, title):
     """Athena returns everything as text with a header row. Turn numbers back into numbers."""
     result = athena.get_query_results(QueryExecutionId=query_id, MaxResults=50)["ResultSet"]
@@ -112,7 +141,7 @@ def publish(event):
     }
 
 
-STEPS = {"ingest": ingest, "validate": validate, "publish": publish}
+STEPS = {"ingest": ingest, "validate": validate, "build": build, "read": read, "publish": publish}
 
 
 def handler(event, _context):

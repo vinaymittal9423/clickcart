@@ -48,21 +48,26 @@
     },
     "BuildMart": {
       "Type": "Task",
-      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
-      "Parameters": {"QueryString.$": "$.validate.build_sql", "WorkGroup": "${WorkGroup}"},
-      "ResultSelector": {"scanned_bytes.$": "$.QueryExecution.Statistics.DataScannedInBytes"},
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${StepsFunction}",
+        "Payload": {"step": "build", "sql.$": "$.validate.build_sql"}
+      },
+      "ResultSelector": {"scanned_bytes.$": "$.Payload.scanned_bytes"},
       "ResultPath": "$.build",
+      "Retry": [{"ErrorEquals": ["Lambda.TooManyRequestsException"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2}],
       "Next": "ReadMart"
     },
     "ReadMart": {
       "Type": "Task",
-      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
-      "Parameters": {"QueryString.$": "$.validate.read_sql", "WorkGroup": "${WorkGroup}"},
-      "ResultSelector": {
-        "query_id.$": "$.QueryExecution.QueryExecutionId",
-        "scanned_bytes.$": "$.QueryExecution.Statistics.DataScannedInBytes"
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${StepsFunction}",
+        "Payload": {"step": "read", "sql.$": "$.validate.read_sql"}
       },
+      "ResultSelector": {"query_id.$": "$.Payload.query_id", "scanned_bytes.$": "$.Payload.scanned_bytes"},
       "ResultPath": "$.read",
+      "Retry": [{"ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 1, "MaxAttempts": 3, "BackoffRate": 2}],
       "Next": "Publish"
     },
     "Publish": {
