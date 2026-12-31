@@ -14,11 +14,11 @@ flowchart LR
   check --> rejected[(S3 rejected)]
   clean --> athena[Athena and Glue Catalog] --> mart[(S3 marts)]
 
-  airflow[Airflow] --> spark[PySpark daily batch] --> curated[(S3 curated)] --> snow[Snowflake star schema, planned]
+  airflow[Airflow] --> spark[PySpark daily batch] --> curated[(S3 curated)] --> snow[Snowflake star schema]
   clicks[Click events] --> kafka[Kafka] --> stream[Spark Structured Streaming]
 ```
 
-**Planned next:** the code is written but has not been run yet for the **Snowflake** load. **EMR Serverless**, **Glue**, **Redshift Serverless** and **Kinesis with Firehose** were set up by hand in the AWS console, as shown below. The scripted version of those labs has not been run yet.
+**What was done by hand:** I set up **EMR Serverless**, **Glue**, **Redshift Serverless** and **Kinesis with Firehose** in the AWS console, and loaded **Snowflake** from its worksheet, as shown below. The scripts that automate those steps are written but have not been run yet.
 
 ## EMR Serverless: the same Spark file in the cloud
 
@@ -63,6 +63,20 @@ The 16-row product table is copied to every node (`DISTSTYLE ALL`), and orders a
 
 The SQL is in [aws/redshift.sql](aws/redshift.sql).
 
+## Snowflake: a star schema with customer history
+
+I loaded two days of Spark's output (98,035 orders) into a raw table with `COPY`. A stream picks up only the new rows, and `MERGE` adds them to the fact table by order id. Sales by category for 25 December matched Spark exactly.
+
+Between the two days, 100 of the 5,000 customers moved to another city. The customer table keeps both versions with dates (SCD type 2), so an order counts towards the city the customer lived in on that day.
+
+![Three customers with their old and new cities](docs/screenshots/snowflake-scd2-history.png)
+
+From that one table I can count the customers in each city on either day:
+
+![Customers by city on 25 and 26 December, with moves in and out](docs/screenshots/snowflake-city-customers.png)
+
+I uploaded the files to an internal stage. The storage integration that would read them straight from S3 is set up, but AWS still refuses its `AssumeRole` call. The SQL is in [snowflake/](snowflake/).
+
 ## Kinesis: streaming on AWS
 
 Kafka carries the clicks in the main project. To compare it with the AWS service, I made a one-shard Kinesis stream, sent a few test clicks from the command line, and connected Firehose to save them in S3.
@@ -78,8 +92,8 @@ Both clicks share a partition key, so they went to the same shard and stayed in 
 | Rejected rows are stored with a reason | A dropped row is a silent error. A stored one can be fixed and replayed |
 | The run stops above 30% bad rows | Late numbers are better than wrong ones |
 | Partition projection, no crawler | Athena works out the folder from the run id, so there is nothing to schedule or repair |
-| Every day can be re-run safely | Spark replaces one partition. The Snowflake load (planned) merges by order id |
-| Customer history kept as type 2 rows (Snowflake, planned) | Sales by city use the city the customer lived in on that day |
+| Every day can be re-run safely | Spark replaces one partition, Snowflake merges by order id |
+| Customer history kept as type 2 rows in Snowflake | Sales by city use the city the customer lived in on that day |
 | Limits enforced in AWS, not in the site | The site's role can call one function, so the limits cannot be bypassed |
 
 ## Try it on your computer
