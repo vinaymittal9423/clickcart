@@ -16,6 +16,7 @@ flowchart LR
 
   airflow[Airflow] --> spark[PySpark daily batch] --> curated[(S3 curated)] --> snow[Snowflake star schema]
   clicks[Click events] --> kafka[Kafka] --> stream[Spark Structured Streaming]
+  bluesky[Live Bluesky posts] --> kafka --> connect[Kafka Connect] --> tags[(S3 hashtags)] --> athena
 ```
 
 **What was done by hand:** I set up **EMR Serverless**, **Glue**, **Redshift Serverless** and **Kinesis with Firehose** in the AWS console, and loaded **Snowflake** from its worksheet, as shown below. The scripts that automate those steps are written but have not been run yet.
@@ -77,6 +78,30 @@ From that one table I can count the customers in each city on either day:
 
 I uploaded the files to an internal stage. The storage integration that would read them straight from S3 is set up, but AWS still refuses its `AssumeRole` call. The SQL is in [snowflake/](snowflake/).
 
+## Kafka: live hashtags from Bluesky to S3
+
+Which hashtags are rising right now? An advertising agency could use the answer to join a trend early. A Python producer listens to Bluesky's public feed and sends hashtags to Kafka, Kafka Connect copies them to S3 every minute, and Athena ranks them.
+
+In a 30-minute run on 1 January 2027, 11,829 hashtags (6,565 different ones) reached S3. This query compares the last 15 minutes with the 15 before. It ranks by growth, because the most used tags are nearly always the same ones. I left out labels for paid posts (`ad`, `paidlink`) and two adult tags that the filter had missed.
+
+![Fastest-rising hashtags in Athena](docs/screenshots/hashtag-trends.png)
+
+**Privacy:** the producer keeps only the hashtag, language and minute. The author, text and post address never reach Kafka, and the report leaves out tags used fewer than 5 times.
+
+**Limits:** it covers English posts on one network, and the adult-content filter is a word list that will miss some tags. One automated account can make a tag look like a trend, because the pipeline does not record who posted. A file per partition every minute is too many small files for a full day.
+
+The producer is [streaming/bluesky_producer.py](streaming/bluesky_producer.py), the connector settings are in [connect/](connect/), and the SQL is [aws/hashtags.sql](aws/hashtags.sql).
+
+### Consumer lag
+
+I stopped the readers of the clicks topic and sent 3,000 messages. The lag rose to exactly 3,000:
+
+![Lag of 1045, 957 and 998 messages with no active readers](docs/screenshots/kafka-lag.png)
+
+After one reader restarted, it continued from the saved offsets and the lag returned to 0:
+
+![Lag of 0 on all three partitions](docs/screenshots/kafka-lag-cleared.png)
+
 ## Kinesis: streaming on AWS
 
 Kafka carries the clicks in the main project. To compare it with the AWS service, I made a one-shard Kinesis stream, sent a few test clicks from the command line, and connected Firehose to save them in S3.
@@ -107,4 +132,4 @@ python -m pytest -q tests
 
 Set-up from zero to a public link: [docs/SETUP.md](docs/SETUP.md). AWS exam topics: [docs/EXAM-TOPICS.md](docs/EXAM-TOPICS.md).
 
-All data is generated. No real person's data is used.
+The shop's data is generated. The only real data is the public hashtags from Bluesky, stored without names, text or links to posts.

@@ -41,6 +41,24 @@ services:
       timeout: 10s
       retries: 12
 
+  # Copies the hashtags topic to S3: docker compose run --rm connect
+  # Needs the Aiven S3 sink connector unpacked in connect/plugins, and LAKE_BUCKET in .env
+  connect:
+    image: apache/kafka:4.1.0
+    profiles: [tools]
+    depends_on:
+      kafka: {condition: service_healthy}
+    mem_limit: 700m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms64m -Xmx256m
+      LAKE_BUCKET: ${LAKE_BUCKET:-}
+      AWS_SHARED_CREDENTIALS_FILE: /aws/credentials
+      AWS_CONFIG_FILE: /aws/config
+    volumes:
+      - ./connect:/connect:ro
+      - ${AWS_CONFIG_DIR:-~/.aws}:/aws:ro
+    command: [/opt/kafka/bin/connect-standalone.sh, /connect/s3-worker.properties, /connect/s3-sink.properties]
+
   airflow:
     <<: *tools
     command: standalone
