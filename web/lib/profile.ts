@@ -2,7 +2,7 @@
 export const profile = {
   name: 'Vinay Mittal',
   role: 'Data engineer',
-  email: '',
+  email: 'vinaymittal.9423@gmail.com',
   linkedin: '',
   resume: '',
   // For example https://github.com/you/clickcart. Turns on the "View code" links.
